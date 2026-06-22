@@ -61,6 +61,7 @@ class Processo(Base):
     classe_nome: Mapped[str | None] = mapped_column(String(255), nullable=True)
     orgao_julgador: Mapped[str | None] = mapped_column(String(255), nullable=True)
     sistema: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    data_ajuizamento: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
 
     # Sinais de detecção de mudança
     ultima_atualizacao: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

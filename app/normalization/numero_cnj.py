@@ -22,10 +22,24 @@ _ESTADUAL_TR_UF = {
 # Justiça Eleitoral (J=6): TR -> UF
 _ELEITORAL_TR_UF = dict(_ESTADUAL_TR_UF)  # mesma ordenação por UF
 
-# Tribunais superiores e segmentos com TR=00
+# Tribunais superiores com endpoint próprio (TR=00). STF (J=1) e CNJ (J=2)
+# NÃO têm endpoint na API pública do Datajud (ver Anexo II do tutorial oficial).
 _SUPERIORES = {
-    "1": "stf",   # STF
     "3": "stj",   # STJ
+}
+
+# Nome de cada segmento do Judiciário (Resolução CNJ 65/2008, art. 1º §4º),
+# usado para mensagens claras quando o segmento não é atendido.
+_SEGMENTOS = {
+    1: "Supremo Tribunal Federal",
+    2: "Conselho Nacional de Justiça",
+    3: "Superior Tribunal de Justiça",
+    4: "Justiça Federal",
+    5: "Justiça do Trabalho",
+    6: "Justiça Eleitoral",
+    7: "Justiça Militar da União",
+    8: "Justiça Estadual",
+    9: "Justiça Militar Estadual",
 }
 
 
@@ -75,7 +89,12 @@ def _resolver_alias(j: int, tr: int) -> str:
     sup = _SUPERIORES.get(str(j))
     if sup:
         return f"api_publica_{sup}"
-    raise ValueError(f"segmento não suportado: J={j}")
+    nome = _SEGMENTOS.get(j)
+    if nome:
+        raise ValueError(
+            f"segmento {j} ({nome}) não é atendido pela API pública do Datajud"
+        )
+    raise ValueError(f"segmento do Judiciário desconhecido: J={j}")
 
 
 def parse_numero_cnj(numero: str) -> NumeroCNJ:

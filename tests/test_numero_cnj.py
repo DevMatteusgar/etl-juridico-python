@@ -34,3 +34,24 @@ def test_invalido():
 
     with pytest.raises(ValueError):
         parse_numero_cnj("123")
+
+
+def test_stj_tem_endpoint():
+    # STJ (J=3) é atendido pela API pública.
+    assert parse_numero_cnj("0001234-56.2023.3.00.0000").alias == "api_publica_stj"
+
+
+def test_stf_nao_atendido():
+    # STF (J=1) não tem endpoint público no Datajud -> mensagem clara.
+    import pytest
+
+    with pytest.raises(ValueError, match="Supremo Tribunal Federal"):
+        parse_numero_cnj("0004863-75.2021.1.00.0000")
+
+
+def test_cnj_nao_atendido():
+    # CNJ (J=2) não tem endpoint público no Datajud -> mensagem clara.
+    import pytest
+
+    with pytest.raises(ValueError, match="Conselho Nacional de Justiça"):
+        parse_numero_cnj("0000563-47.2025.2.00.0000")

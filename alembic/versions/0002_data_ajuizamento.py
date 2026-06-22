@@ -1,0 +1,23 @@
+"""adiciona data_ajuizamento em processos
+
+Revision ID: 0002
+Revises: 0001
+Create Date: 2026-01-02 00:00:00
+"""
+from alembic import op
+import sqlalchemy as sa
+
+revision = "0002"
+down_revision = "0001"
+branch_labels = None
+depends_on = None
+
+
+def upgrade() -> None:
+    op.add_column("processos", sa.Column("data_ajuizamento", sa.DateTime(timezone=True), nullable=True))
+    op.create_index("ix_proc_data_ajuizamento", "processos", ["data_ajuizamento"])
+
+
+def downgrade() -> None:
+    op.drop_index("ix_proc_data_ajuizamento", table_name="processos")
+    op.drop_column("processos", "data_ajuizamento")

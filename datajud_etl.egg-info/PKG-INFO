@@ -1,0 +1,21 @@
+Metadata-Version: 2.4
+Name: datajud-etl
+Version: 1.0.0
+Summary: ETL event-driven de processos judiciais do Datajud (CNJ) com correlação ao DJEN.
+Requires-Python: >=3.11
+Requires-Dist: fastapi>=0.111
+Requires-Dist: uvicorn[standard]>=0.30
+Requires-Dist: httpx>=0.27
+Requires-Dist: pydantic>=2.7
+Requires-Dist: pydantic-settings>=2.3
+Requires-Dist: sqlalchemy[asyncio]>=2.0
+Requires-Dist: asyncpg>=0.29
+Requires-Dist: psycopg[binary]>=3.1
+Requires-Dist: alembic>=1.13
+Requires-Dist: redis>=5.0
+Requires-Dist: apscheduler>=3.10
+Requires-Dist: tenacity>=8.3
+Requires-Dist: python-dateutil>=2.9
+Provides-Extra: dev
+Requires-Dist: pytest>=8.2; extra == "dev"
+Requires-Dist: pytest-asyncio>=0.23; extra == "dev"

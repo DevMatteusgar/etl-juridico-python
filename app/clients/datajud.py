@@ -28,6 +28,10 @@ class DatajudError(Exception):
     """Falha transitória (rede/5xx/429) — elegível para retry."""
 
 
+class RecursoNaoEncontrado(Exception):
+    """O endpoint retornou 404 — tratar como 'processo não encontrado', sem retry."""
+
+
 class _RateLimiter:
     """Limitador simples por janela: no máximo N chamadas por minuto."""
 
@@ -80,13 +84,21 @@ class DatajudClient:
             raise DatajudError(f"transporte: {e}") from e
         if resp.status_code == 429 or resp.status_code >= 500:
             raise DatajudError(f"status {resp.status_code}")
+        if resp.status_code == 404:
+            # Endpoint/índice inexistente ou tribunal sem a funcionalidade:
+            # trata como 'não encontrado', sem retry (404 não muda ao repetir).
+            raise RecursoNaoEncontrado(alias)
         resp.raise_for_status()
         return resp.json()
 
     async def buscar_por_numero(self, alias: str, digitos: str) -> dict | None:
         """Retorna o _source do processo (sem máscara) ou None se não houver."""
         body = {"size": 1, "query": {"match": {"numeroProcesso": digitos}}}
-        data = await self._post(alias, body)
+        try:
+            data = await self._post(alias, body)
+        except RecursoNaoEncontrado:
+            log.info("Datajud 404 em %s — tratando como processo não encontrado", alias)
+            return None
         hits = data.get("hits", {}).get("hits", [])
         return hits[0]["_source"] if hits else None
 
@@ -104,7 +116,11 @@ class DatajudClient:
             }
             if search_after:
                 body["search_after"] = search_after
-            data = await self._post(alias, body)
+            try:
+                data = await self._post(alias, body)
+            except RecursoNaoEncontrado:
+                log.info("Datajud 404 em %s — varredura encerrada", alias)
+                return
             hits = data.get("hits", {}).get("hits", [])
             if not hits:
                 return

@@ -13,14 +13,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import auditar
 from app.core.correlation import correlacionar
-from app.core.dates import parse_datetime_tolerante
+from app.core.dates import coerce_datetime
 from app.db.models import Movimento, PublicacaoDje
 from app.events.dlq import ErroPermanente
 from app.events.types import Evento
 
 
 def _parse_date(v):
-    return parse_datetime_tolerante(v).date() if v else None
+    dt = coerce_datetime(v)
+    return dt.date() if dt else None
 
 
 async def handle(session: AsyncSession, evento: Evento) -> None:

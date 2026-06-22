@@ -38,8 +38,35 @@ cp .env.example .env          # cole a chave pública do Datajud em DATAJUD_API_
 docker compose up --build
 ```
 
-Sobe PostgreSQL, Redis, roda as migrations, e inicia a API (`:8000`) e o worker
-(pollers + consumidores + retry da DLQ). Documentação interativa em `http://localhost:8000/docs`.
+Sobe PostgreSQL, Redis, roda as migrations, e inicia a API (`:8000`), o worker
+(pollers + consumidores + retry da DLQ) e a **interface web** (`:3000`).
+Documentação interativa da API em `http://localhost:8000/docs`.
+
+Abra **`http://localhost:3000`** no navegador para usar a interface.
+
+## Interface web (React)
+
+App em `web/` (Vite + React Router), servido por nginx que também faz proxy de
+`/api/*` para a API — sem CORS no navegador. Telas:
+
+- **Início** — registrar um processo para monitorar e **verificar um processo na
+  hora** (mostra se houve movimentação nova e a linha do tempo).
+- **Processos** — lista dos monitorados com filtros por número, tribunal, data de
+  adição e data de ajuizamento; clique abre a capa do processo.
+- **Processo** — capa (Datajud) + linha do tempo de movimentos com as publicações
+  do **DJEN** correlacionadas ao movimento correspondente.
+- **Auditoria** — trilha consultável de verificações e movimentações.
+- **Falhas** — fila morta (DLQ) e retentativas, separada da auditoria comum.
+- **Sininho** — notificações no app (movimentações + verificações periódicas), com
+  contador de não lidas (teto visual de 100).
+
+Desenvolvimento isolado do front (com a API rodando em `:8000`):
+
+```bash
+cd web
+npm install
+npm run dev      # http://localhost:5173 (proxy /api -> :8000)
+```
 
 ## Subir numa VM com Vagrant
 
@@ -77,9 +104,10 @@ pytest                             # testes de lógica
 | Método | Rota | Função |
 |---|---|---|
 | `POST` | `/processos` | registra um processo para monitorar (resolve o tribunal pelo número CNJ) |
-| `GET` | `/processos` | lista os monitorados |
+| `GET` | `/processos` | lista os monitorados (enriquecida; filtros `q`, `tribunal`, `ativo`) |
 | `GET` | `/processos/{numero_cnj}` | capa + movimentos + publicações |
-| `POST` | `/processos/{numero_cnj}/verificar` | dispara verificação imediata |
+| `POST` | `/processos/{numero_cnj}/verificar` | dispara verificação imediata (retorna o desfecho) |
+| `GET` | `/notificacoes` | feed do sininho (movimentações, verificações, revisões) |
 | `GET` | `/auditoria` | trilha de auditoria (filtra por `correlation_id`, `entidade_id`, `acao`) |
 | `GET` | `/dlq` | inspeciona a fila morta |
 
@@ -100,8 +128,16 @@ curl -X POST localhost:8000/processos \
   exatos da API Comunica no Swagger da PCP antes de produção.
 - **Broker**: Redis Streams por trás da interface `EventBus` (`events/bus.py`). Trocar por
   RabbitMQ é implementar a mesma interface.
-- **Adapters de normalização**: `PJe`, `eproc` e `SAJ` vêm de exemplo; adicione os que seu
-  conjunto de tribunais exigir registrando no `_REGISTRY`.
+- **Normalização defensiva**: cada tribunal varia formato (datas em ISO, ISO básico
+  `yyyyMMddHHmmss`, epoch) e estrutura (campos como objeto, string ou lista; nomes
+  alternativos; movimento único vs. lista). A camada de anticorrupção (`normalization/`)
+  absorve isso: normaliza o que dá, **omite com aviso** o que vier ilegível e marca o
+  processo como `needs_review` (com o motivo), sem nunca alterar o bruto — que fica
+  preservado em `raw_json`. Só vai para **quarentena** o documento sem número de
+  processo legível (a chave natural). Movimentos individualmente inválidos (sem código
+  TPU ou sem data utilizável) são pulados sem derrubar o processo.
+- **Adapters de normalização**: `PJe`, `eproc` e `SAJ` herdam o comportamento defensivo
+  da base; adicione sistemas registrando no `_REGISTRY` e sobrescreva só o que divergir.
 
 ## Estrutura
 

@@ -4,18 +4,21 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_session
 from app.core.audit import auditar
-from app.db.models import AuditLog, DlqEvento, Processo, ProcessoMonitorado
+from app.db.models import AuditLog, DlqEvento, Movimento, Processo, ProcessoMonitorado
 from app.normalization.numero_cnj import parse_numero_cnj
 from app.schemas.api import (
     AuditOut,
+    NotificacaoOut,
+    ProcessoListItemOut,
     ProcessoMonitoradoOut,
     ProcessoOut,
     RegistrarProcessoIn,
+    VerificacaoResultOut,
 )
 from app.workers.poller_datajud import _processar_um
 
@@ -64,11 +67,51 @@ async def registrar_processo(
     return mon
 
 
-@router.get("/processos", response_model=list[ProcessoMonitoradoOut])
-async def listar_monitorados(session: AsyncSession = Depends(get_session)) -> list[ProcessoMonitorado]:
-    return list(
-        (await session.execute(select(ProcessoMonitorado).order_by(ProcessoMonitorado.criado_em.desc()))).scalars()
+@router.get("/processos", response_model=list[ProcessoListItemOut])
+async def listar_monitorados(
+    q: str | None = Query(default=None, description="Filtra por número do processo (parcial)."),
+    tribunal: str | None = Query(default=None, description="Filtra por alias do tribunal."),
+    ativo: bool | None = None,
+    session: AsyncSession = Depends(get_session),
+) -> list[ProcessoListItemOut]:
+    # Conta de movimentos por processo (subquery agregada)
+    mov_count = (
+        select(Movimento.numero_cnj, func.count().label("n"))
+        .group_by(Movimento.numero_cnj)
+        .subquery()
     )
+    stmt = (
+        select(ProcessoMonitorado, Processo, mov_count.c.n)
+        .outerjoin(Processo, Processo.numero_cnj == ProcessoMonitorado.numero_cnj)
+        .outerjoin(mov_count, mov_count.c.numero_cnj == ProcessoMonitorado.numero_cnj)
+        .order_by(ProcessoMonitorado.criado_em.desc())
+    )
+    if q:
+        stmt = stmt.where(ProcessoMonitorado.numero_cnj.ilike(f"%{q}%"))
+    if tribunal:
+        stmt = stmt.where(ProcessoMonitorado.tribunal_alias == tribunal)
+    if ativo is not None:
+        stmt = stmt.where(ProcessoMonitorado.ativo.is_(ativo))
+
+    out: list[ProcessoListItemOut] = []
+    for mon, proc, n in (await session.execute(stmt)).all():
+        out.append(
+            ProcessoListItemOut(
+                numero_cnj=mon.numero_cnj,
+                tribunal_alias=mon.tribunal_alias,
+                tribunal=proc.tribunal if proc else None,
+                ativo=mon.ativo,
+                criado_em=mon.criado_em,
+                coletado=proc is not None,
+                classe_nome=proc.classe_nome if proc else None,
+                data_ajuizamento=proc.data_ajuizamento if proc else None,
+                ultima_atualizacao=proc.ultima_atualizacao if proc else None,
+                last_checked_at=proc.last_checked_at if proc else None,
+                needs_review=proc.needs_review if proc else False,
+                total_movimentos=n or 0,
+            )
+        )
+    return out
 
 
 @router.get("/processos/{numero_cnj}", response_model=ProcessoOut)
@@ -85,10 +128,10 @@ async def obter_processo(numero_cnj: str, session: AsyncSession = Depends(get_se
     return proc
 
 
-@router.post("/processos/{numero_cnj}/verificar")
+@router.post("/processos/{numero_cnj}/verificar", response_model=VerificacaoResultOut)
 async def verificar_agora(
     numero_cnj: str, request: Request, session: AsyncSession = Depends(get_session)
-) -> dict:
+) -> VerificacaoResultOut:
     """Dispara uma verificação imediata (fora do ciclo agendado)."""
     try:
         numero = parse_numero_cnj(numero_cnj)
@@ -106,8 +149,24 @@ async def verificar_agora(
 
     bus = request.app.state.bus
     async with DatajudClient() as client:
-        await _processar_um(client, bus, mon)
-    return {"status": "verificacao_disparada", "numero_cnj": numero.completo}
+        res = await _processar_um(client, bus, mon)
+
+    if not res.encontrado:
+        msg = "Processo não encontrado na base do Datajud."
+    elif res.em_quarentena:
+        msg = "Processo encontrado, mas em revisão (falha de normalização)."
+    elif res.houve_mudanca:
+        msg = f"{res.movimentos_novos} movimentação(ões) nova(s) detectada(s)."
+    else:
+        msg = "Verificado: nenhuma movimentação nova."
+    return VerificacaoResultOut(
+        numero_cnj=numero.completo,
+        encontrado=res.encontrado,
+        houve_mudanca=res.houve_mudanca,
+        movimentos_novos=res.movimentos_novos,
+        em_quarentena=res.em_quarentena,
+        mensagem=msg,
+    )
 
 
 @router.get("/auditoria", response_model=list[AuditOut])
@@ -126,6 +185,53 @@ async def consultar_auditoria(
     if acao:
         stmt = stmt.where(AuditLog.acao == acao)
     return list((await session.execute(stmt)).scalars())
+
+
+@router.get("/notificacoes", response_model=list[NotificacaoOut])
+async def listar_notificacoes(
+    limite: int = Query(default=100, le=500),
+    session: AsyncSession = Depends(get_session),
+) -> list[NotificacaoOut]:
+    """Feed para o sininho: movimentações, verificações e falhas recentes."""
+    acoes = ("processo_persistido", "verificacao_executada", "quarentena")
+    stmt = (
+        select(AuditLog)
+        .where(AuditLog.acao.in_(acoes))
+        .order_by(desc(AuditLog.ts))
+        .limit(limite)
+    )
+    notifs: list[NotificacaoOut] = []
+    for a in (await session.execute(stmt)).scalars():
+        det = a.detalhe or {}
+        if a.acao == "processo_persistido":
+            n = det.get("movimentos_inseridos", 0)
+            notifs.append(
+                NotificacaoOut(
+                    ts=a.ts, tipo="movimentacao", numero_cnj=a.entidade_id,
+                    titulo="Nova movimentação" if n else "Processo atualizado",
+                    detalhe=f"{n} movimentação(ões) registrada(s)" if n else None,
+                    correlation_id=a.correlation_id,
+                )
+            )
+        elif a.acao == "verificacao_executada":
+            enc = det.get("encontrado")
+            notifs.append(
+                NotificacaoOut(
+                    ts=a.ts, tipo="verificacao", numero_cnj=a.entidade_id,
+                    titulo="Verificação periódica",
+                    detalhe="Processo não encontrado na base" if enc is False else "Processo consultado",
+                    correlation_id=a.correlation_id,
+                )
+            )
+        else:  # quarentena
+            notifs.append(
+                NotificacaoOut(
+                    ts=a.ts, tipo="falha", numero_cnj=a.entidade_id,
+                    titulo="Processo em revisão",
+                    detalhe=det.get("motivo"), correlation_id=a.correlation_id,
+                )
+            )
+    return notifs
 
 
 @router.get("/dlq")

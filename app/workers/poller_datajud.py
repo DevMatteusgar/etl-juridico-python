@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from dataclasses import dataclass
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,6 +27,17 @@ from app.normalization.numero_cnj import parse_numero_cnj
 from app.schemas.canonical import ProcessoCanonical
 
 log = logging.getLogger(__name__)
+
+
+@dataclass
+class ResultadoVerificacao:
+    """Desfecho de uma verificação, devolvido para a API responder na hora."""
+
+    encontrado: bool
+    houve_mudanca: bool = False
+    movimentos_novos: int = 0
+    em_quarentena: bool = False
+    tipo: str | None = None
 
 
 async def _selecionar_lote(session: AsyncSession, limite: int) -> list[ProcessoMonitorado]:
@@ -50,7 +62,14 @@ async def _marcar_verificado(session: AsyncSession, numero_cnj: str) -> None:
     )
 
 
-def _payload_processo(canonical: ProcessoCanonical, raw: dict, novo_hash: str, last_checked: str) -> dict:
+def _payload_processo(
+    canonical: ProcessoCanonical,
+    raw: dict,
+    novo_hash: str,
+    last_checked: str,
+    needs_review: bool = False,
+    review_motivo: str | None = None,
+) -> dict:
     return {
         "numero_cnj": canonical.numero_cnj,
         "tribunal": canonical.tribunal,
@@ -60,17 +79,23 @@ def _payload_processo(canonical: ProcessoCanonical, raw: dict, novo_hash: str, l
         "classe_nome": canonical.classe_nome,
         "orgao_julgador": canonical.orgao_julgador,
         "sistema": canonical.sistema,
+        "data_ajuizamento": canonical.data_ajuizamento.isoformat()
+        if canonical.data_ajuizamento
+        else None,
         "ultima_atualizacao": canonical.ultima_atualizacao.isoformat()
         if canonical.ultima_atualizacao
         else None,
         "hash_conteudo": novo_hash,
         "raw_json": raw,
         "last_checked_at": last_checked,
-        "needs_review": False,
+        "needs_review": needs_review,
+        "review_motivo": review_motivo,
     }
 
 
-async def _processar_um(client: DatajudClient, bus: EventBus, mon: ProcessoMonitorado) -> None:
+async def _processar_um(
+    client: DatajudClient, bus: EventBus, mon: ProcessoMonitorado
+) -> ResultadoVerificacao:
     correlation_id = uuid.uuid4()
     numero = parse_numero_cnj(mon.numero_cnj)
     raw = await client.buscar_por_numero(mon.tribunal_alias, numero.digitos)
@@ -86,7 +111,7 @@ async def _processar_um(client: DatajudClient, bus: EventBus, mon: ProcessoMonit
         )
         if raw is None:
             await _marcar_verificado(session, numero.completo)
-            return
+            return ResultadoVerificacao(encontrado=False)
 
         resultado = normalizar(raw)
         last_checked = now_utc().isoformat()
@@ -120,7 +145,7 @@ async def _processar_um(client: DatajudClient, bus: EventBus, mon: ProcessoMonit
                 correlation_id=correlation_id,
                 detalhe={"motivo": resultado.erro},
             )
-            return
+            return ResultadoVerificacao(encontrado=True, em_quarentena=True)
 
         canonical = resultado.processo
         armazenado = (
@@ -137,12 +162,19 @@ async def _processar_um(client: DatajudClient, bus: EventBus, mon: ProcessoMonit
                 entidade_id=numero.completo,
                 correlation_id=correlation_id,
             )
-            return
+            return ResultadoVerificacao(encontrado=True, houve_mudanca=False)
 
     # Há mudança -> emite o evento fora da transação de leitura
     payload = {
         "tipo": mudanca.tipo,
-        "processo": _payload_processo(canonical, raw, mudanca.hash_conteudo, last_checked),
+        "processo": _payload_processo(
+            canonical,
+            raw,
+            mudanca.hash_conteudo,
+            last_checked,
+            needs_review=resultado.needs_review,
+            review_motivo=resultado.review_motivo,
+        ),
         "movimentos_novos": [
             {
                 "codigo_tpu": m.codigo_tpu,
@@ -157,6 +189,12 @@ async def _processar_um(client: DatajudClient, bus: EventBus, mon: ProcessoMonit
         STREAM_PROCESSO_ATUALIZADO, Evento(tipo="processo.atualizado", correlation_id=str(correlation_id), payload=payload)
     )
     log.info("processo %s: mudança detectada (%d movimentos novos)", numero.completo, len(mudanca.movimentos_novos))
+    return ResultadoVerificacao(
+        encontrado=True,
+        houve_mudanca=True,
+        movimentos_novos=len(mudanca.movimentos_novos),
+        tipo=mudanca.tipo,
+    )
 
 
 async def rodar_ciclo(bus: EventBus, limite: int) -> int:

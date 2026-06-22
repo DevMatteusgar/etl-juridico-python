@@ -58,6 +58,10 @@ class Settings(BaseSettings):
 
     log_level: str = Field(default="INFO")
 
+    cors_origins: list[str] = Field(
+        default=["*"], description="Origens permitidas para o front-end (CORS)."
+    )
+
 
 @lru_cache
 def get_settings() -> Settings:

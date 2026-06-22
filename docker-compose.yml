@@ -50,5 +50,13 @@ services:
       redis:
         condition: service_started
 
+  web:
+    build: ./web
+    ports:
+      - "3000:80"
+    depends_on:
+      api:
+        condition: service_started
+
 volumes:
   pgdata:

@@ -20,12 +20,33 @@ class ProcessoMonitoradoOut(BaseModel):
     tribunal_alias: str
     ativo: bool
     freq_horas: int
+    oab: str | None = None
+    notificar_email: str | None = None
+    criado_em: datetime | None = None
 
     class Config:
         from_attributes = True
 
 
+class ProcessoListItemOut(BaseModel):
+    """Item da lista de monitorados, já enriquecido com dados da capa coletada."""
+
+    numero_cnj: str
+    tribunal_alias: str
+    tribunal: str | None = None
+    ativo: bool
+    criado_em: datetime | None = None
+    coletado: bool = False
+    classe_nome: str | None = None
+    data_ajuizamento: datetime | None = None
+    ultima_atualizacao: datetime | None = None
+    last_checked_at: datetime | None = None
+    needs_review: bool = False
+    total_movimentos: int = 0
+
+
 class MovimentoOut(BaseModel):
+    id: uuid.UUID
     codigo_tpu: int
     nome: str | None
     data_hora: datetime
@@ -37,8 +58,12 @@ class MovimentoOut(BaseModel):
 class PublicacaoOut(BaseModel):
     id_comunicacao: str
     tipo: str | None
+    tribunal: str | None = None
+    orgao: str | None = None
     data_disponibilizacao: date | None
     data_publicacao: date | None
+    teor: str | None = None
+    movimento_id: uuid.UUID | None = None
     correlacionado: bool
 
     class Config:
@@ -48,16 +73,39 @@ class PublicacaoOut(BaseModel):
 class ProcessoOut(BaseModel):
     numero_cnj: str
     tribunal: str
+    tribunal_alias: str | None = None
+    grau: str | None = None
     classe_nome: str | None
     orgao_julgador: str | None
+    sistema: str | None = None
+    data_ajuizamento: datetime | None = None
     ultima_atualizacao: datetime | None
     last_checked_at: datetime | None
     needs_review: bool
+    review_motivo: str | None = None
     movimentos: list[MovimentoOut]
     publicacoes: list[PublicacaoOut]
 
     class Config:
         from_attributes = True
+
+
+class VerificacaoResultOut(BaseModel):
+    numero_cnj: str
+    encontrado: bool
+    houve_mudanca: bool = False
+    movimentos_novos: int = 0
+    em_quarentena: bool = False
+    mensagem: str
+
+
+class NotificacaoOut(BaseModel):
+    ts: datetime
+    tipo: str  # movimentacao | verificacao | falha
+    numero_cnj: str | None
+    titulo: str
+    detalhe: str | None = None
+    correlation_id: uuid.UUID | None = None
 
 
 class AuditOut(BaseModel):

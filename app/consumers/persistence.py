@@ -12,7 +12,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import auditar
-from app.core.dates import parse_datetime_tolerante
+from app.core.dates import coerce_datetime, now_utc
 from app.core.hashing import hash_movimento
 from app.db.models import Movimento, Processo
 from app.events.dlq import ErroPermanente
@@ -29,14 +29,13 @@ async def _upsert_processo(session: AsyncSession, p: dict) -> None:
         "classe_nome": p.get("classe_nome"),
         "orgao_julgador": p.get("orgao_julgador"),
         "sistema": p.get("sistema"),
-        "ultima_atualizacao": parse_datetime_tolerante(p["ultima_atualizacao"])
-        if p.get("ultima_atualizacao")
-        else None,
+        "data_ajuizamento": coerce_datetime(p.get("data_ajuizamento")),
+        "ultima_atualizacao": coerce_datetime(p.get("ultima_atualizacao")),
         "hash_conteudo": p["hash_conteudo"],
         "needs_review": p.get("needs_review", False),
         "review_motivo": p.get("review_motivo"),
         "raw_json": p["raw_json"],
-        "last_checked_at": parse_datetime_tolerante(p["last_checked_at"]),
+        "last_checked_at": coerce_datetime(p.get("last_checked_at")) or now_utc(),
     }
     stmt = pg_insert(Processo).values(**valores)
     stmt = stmt.on_conflict_do_update(
@@ -46,27 +45,53 @@ async def _upsert_processo(session: AsyncSession, p: dict) -> None:
     await session.execute(stmt)
 
 
+# Postgres aceita no máximo 65535 parâmetros por comando. São 7 colunas por
+# movimento, então lotes de 1000 linhas (7000 parâmetros) ficam bem abaixo do teto.
+_MOV_COLUNAS = 7
+_LOTE_MOVIMENTOS = 1000
+
+
 async def _inserir_movimentos(session: AsyncSession, numero_cnj: str, movimentos: list[dict]) -> int:
     if not movimentos:
         return 0
-    linhas = []
+
+    # Deduplica pela chave natural (numero_cnj, hash_movimento) já na memória —
+    # a fonte às vezes repete o mesmo movimento no mesmo lote.
+    vistos: set[str] = set()
+    linhas: list[dict] = []
     for m in movimentos:
-        dh = parse_datetime_tolerante(m["data_hora"])
+        dh = coerce_datetime(m.get("data_hora"))
+        codigo = m.get("codigo_tpu")
+        if dh is None or codigo is None:
+            continue  # linha inutilizável é omitida, não derruba o lote
+        complementos = m.get("complementos") or []
+        h = hash_movimento(codigo, dh.isoformat(), complementos)
+        if h in vistos:
+            continue
+        vistos.add(h)
         linhas.append(
             {
                 "id": uuid.uuid4(),
                 "numero_cnj": numero_cnj,
-                "codigo_tpu": m["codigo_tpu"],
+                "codigo_tpu": codigo,
                 "nome": m.get("nome"),
                 "data_hora": dh,
-                "complementos": m.get("complementos", []),
-                "hash_movimento": hash_movimento(m["codigo_tpu"], dh.isoformat(), m.get("complementos")),
+                "complementos": complementos,
+                "hash_movimento": h,
             }
         )
-    stmt = pg_insert(Movimento).values(linhas)
-    stmt = stmt.on_conflict_do_nothing(constraint="uq_movimento_natural")
-    res = await session.execute(stmt)
-    return res.rowcount or 0
+    if not linhas:
+        return 0
+
+    # Insere em lotes para respeitar o limite de parâmetros do Postgres.
+    inseridos = 0
+    for i in range(0, len(linhas), _LOTE_MOVIMENTOS):
+        lote = linhas[i : i + _LOTE_MOVIMENTOS]
+        stmt = pg_insert(Movimento).values(lote)
+        stmt = stmt.on_conflict_do_nothing(constraint="uq_movimento_natural")
+        res = await session.execute(stmt)
+        inseridos += res.rowcount or 0
+    return inseridos
 
 
 async def handle(session: AsyncSession, evento: Evento) -> None:

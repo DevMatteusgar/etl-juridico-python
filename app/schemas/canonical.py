@@ -9,7 +9,7 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.core.dates import parse_datetime_tolerante
+from app.core.dates import coerce_datetime
 
 
 class MovimentoCanonical(BaseModel):
@@ -23,7 +23,8 @@ class MovimentoCanonical(BaseModel):
     @field_validator("data_hora", mode="before")
     @classmethod
     def _data(cls, v):
-        return parse_datetime_tolerante(v)
+        # Se já vier datetime, mantém; senão coage tolerantemente.
+        return v if isinstance(v, datetime) else coerce_datetime(v)
 
 
 class ProcessoCanonical(BaseModel):
@@ -37,13 +38,14 @@ class ProcessoCanonical(BaseModel):
     classe_nome: str | None = None
     orgao_julgador: str | None = None
     sistema: str | None = None
+    data_ajuizamento: datetime | None = None
     ultima_atualizacao: datetime | None = None
     movimentos: list[MovimentoCanonical] = Field(default_factory=list)
 
-    @field_validator("ultima_atualizacao", mode="before")
+    @field_validator("ultima_atualizacao", "data_ajuizamento", mode="before")
     @classmethod
-    def _data(cls, v):
-        return parse_datetime_tolerante(v) if v else None
+    def _datas(cls, v):
+        return v if isinstance(v, datetime) else coerce_datetime(v)
 
 
 class PublicacaoCanonical(BaseModel):
