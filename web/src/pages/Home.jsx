@@ -1,15 +1,26 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Layout from "../components/Layout.jsx";
 import Timeline from "../components/Timeline.jsx";
 import { Icon } from "../components/icons.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { api } from "../lib/api.js";
-import { mascararNumero } from "../lib/format.js";
+import { fmtRelativo, mascararNumero, tribunalNome } from "../lib/format.js";
 
 export default function Home() {
   const toast = useToast();
   const navigate = useNavigate();
+
+  // --- Painel (visão geral) ---
+  const [resumo, setResumo] = useState(null);
+  async function carregarResumo() {
+    try {
+      setResumo(await api.resumo());
+    } catch (_) {
+      /* o painel não deve quebrar a página */
+    }
+  }
+  useEffect(() => { carregarResumo(); }, []);
 
   // --- Registro ---
   const [form, setForm] = useState({ numero_cnj: "", oab: "", notificar_email: "", freq_horas: 6 });
@@ -80,6 +91,7 @@ export default function Home() {
       toast(err.message, "err");
     } finally {
       setVerificando(false);
+      carregarResumo();
     }
   }
 
@@ -95,6 +107,48 @@ export default function Home() {
 
   return (
     <Layout titulo="Início" subtitulo="Adicione processos e verifique movimentações na hora">
+      {/* Painel: visão geral */}
+      <div className="dash">
+        <div className="stat-card">
+          <div className="stat-eyebrow"><Icon.list className="stat-ico" /> Processos monitorados</div>
+          <div className="stat-num">{resumo ? resumo.total_monitorados : "—"}</div>
+          <div className="stat-foot">em acompanhamento automático</div>
+        </div>
+        <div className="stat-card alt">
+          <div className="stat-eyebrow"><Icon.doc className="stat-ico" /> Novas movimentações</div>
+          <div className="stat-num">{resumo ? resumo.novas_movimentacoes : "—"}</div>
+          <div className="stat-foot">
+            {resumo ? `nos últimos ${resumo.janela_dias} dias` : "carregando…"}
+            {resumo ? ` · ${resumo.total_movimentos} no total` : ""}
+          </div>
+        </div>
+        <div className="recent-card">
+          <div className="recent-head">Últimos adicionados</div>
+          {!resumo ? (
+            <div className="recent-empty">Carregando…</div>
+          ) : resumo.ultimos.length === 0 ? (
+            <div className="recent-empty">Nenhum processo ainda. Adicione o primeiro abaixo.</div>
+          ) : (
+            resumo.ultimos.map((p) => (
+              <div key={p.numero_cnj} className="recent-item" onClick={() => navigate(`/processos/${p.numero_cnj}`)}>
+                <div style={{ minWidth: 0 }}>
+                  <div className="recent-num">{mascararNumero(p.numero_cnj)}</div>
+                  <div className="recent-meta">
+                    {tribunalNome(p.tribunal_alias)}
+                    {p.classe_nome ? ` · ${p.classe_nome}` : ""}
+                    {!p.coletado ? " · não coletado" : ""}
+                  </div>
+                </div>
+                <div className="recent-right">
+                  <div><strong>{p.total_movimentos}</strong> mov.</div>
+                  <div className="recent-meta">{p.criado_em ? `add. ${fmtRelativo(p.criado_em)}` : ""}</div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
       <div className="grid-2">
         {/* Registro */}
         <div className="card">

@@ -23,6 +23,7 @@ async function req(path, options = {}) {
 
 export const api = {
   health: () => req("/health"),
+  resumo: () => req("/resumo"),
   registrarProcesso: (body) => req("/processos", { method: "POST", body: JSON.stringify(body) }),
   listarProcessos: (params = {}) => {
     const qs = new URLSearchParams();

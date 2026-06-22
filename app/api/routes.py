@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import desc, func, select
+from sqlalchemy import Integer, cast, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_session
 from app.core.audit import auditar
+from app.core.dates import now_utc
 from app.db.models import AuditLog, DlqEvento, Movimento, Processo, ProcessoMonitorado
 from app.normalization.numero_cnj import parse_numero_cnj
 from app.schemas.api import (
@@ -18,6 +20,8 @@ from app.schemas.api import (
     ProcessoMonitoradoOut,
     ProcessoOut,
     RegistrarProcessoIn,
+    ResumoItemOut,
+    ResumoOut,
     VerificacaoResultOut,
 )
 from app.workers.poller_datajud import _processar_um
@@ -28,6 +32,74 @@ router = APIRouter()
 @router.get("/health")
 async def health() -> dict:
     return {"status": "ok"}
+
+
+def _contagem_movimentos_subquery():
+    return (
+        select(Movimento.numero_cnj, func.count().label("n"))
+        .group_by(Movimento.numero_cnj)
+        .subquery()
+    )
+
+
+@router.get("/resumo", response_model=ResumoOut)
+async def resumo(
+    janela_dias: int = Query(default=7, ge=1, le=90),
+    session: AsyncSession = Depends(get_session),
+) -> ResumoOut:
+    """Visão geral para o painel da página inicial."""
+    total_monitorados = (
+        await session.execute(select(func.count()).select_from(ProcessoMonitorado))
+    ).scalar_one()
+    total_movimentos = (
+        await session.execute(select(func.count()).select_from(Movimento))
+    ).scalar_one()
+    desde = now_utc() - timedelta(days=janela_dias)
+    # "Novas movimentações" = só as detectadas APÓS o processo já estar na base
+    # (eventos 'processo_persistido' do tipo 'atualizado'); a carga inicial de
+    # cada processo é do tipo 'novo' e NÃO entra nessa conta.
+    novas = (
+        await session.execute(
+            select(
+                func.coalesce(
+                    func.sum(cast(AuditLog.detalhe["movimentos_inseridos"].astext, Integer)), 0
+                )
+            ).where(
+                AuditLog.acao == "processo_persistido",
+                AuditLog.ts >= desde,
+                AuditLog.detalhe["tipo"].astext == "atualizado",
+            )
+        )
+    ).scalar_one()
+
+    mov_count = _contagem_movimentos_subquery()
+    stmt = (
+        select(ProcessoMonitorado, Processo, mov_count.c.n)
+        .outerjoin(Processo, Processo.numero_cnj == ProcessoMonitorado.numero_cnj)
+        .outerjoin(mov_count, mov_count.c.numero_cnj == ProcessoMonitorado.numero_cnj)
+        .order_by(ProcessoMonitorado.criado_em.desc())
+        .limit(3)
+    )
+    ultimos = [
+        ResumoItemOut(
+            numero_cnj=mon.numero_cnj,
+            tribunal_alias=mon.tribunal_alias,
+            tribunal=proc.tribunal if proc else None,
+            criado_em=mon.criado_em,
+            coletado=proc is not None,
+            classe_nome=proc.classe_nome if proc else None,
+            total_movimentos=n or 0,
+            last_checked_at=proc.last_checked_at if proc else None,
+        )
+        for mon, proc, n in (await session.execute(stmt)).all()
+    ]
+    return ResumoOut(
+        total_monitorados=total_monitorados,
+        total_movimentos=total_movimentos,
+        novas_movimentacoes=novas,
+        janela_dias=janela_dias,
+        ultimos=ultimos,
+    )
 
 
 @router.post("/processos", response_model=ProcessoMonitoradoOut, status_code=201)

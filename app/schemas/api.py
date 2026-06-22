@@ -108,6 +108,27 @@ class NotificacaoOut(BaseModel):
     correlation_id: uuid.UUID | None = None
 
 
+class ResumoItemOut(BaseModel):
+    """Item compacto para o painel ('últimos processos adicionados')."""
+
+    numero_cnj: str
+    tribunal_alias: str
+    tribunal: str | None = None
+    criado_em: datetime | None = None
+    coletado: bool = False
+    classe_nome: str | None = None
+    total_movimentos: int = 0
+    last_checked_at: datetime | None = None
+
+
+class ResumoOut(BaseModel):
+    total_monitorados: int
+    total_movimentos: int
+    novas_movimentacoes: int
+    janela_dias: int = 7
+    ultimos: list[ResumoItemOut] = []
+
+
 class AuditOut(BaseModel):
     ts: datetime
     ator: str

@@ -103,6 +103,7 @@ pytest                             # testes de lógica
 
 | Método | Rota | Função |
 |---|---|---|
+| `GET` | `/resumo` | painel da Início: totais e 3 últimos processos adicionados |
 | `POST` | `/processos` | registra um processo para monitorar (resolve o tribunal pelo número CNJ) |
 | `GET` | `/processos` | lista os monitorados (enriquecida; filtros `q`, `tribunal`, `ativo`) |
 | `GET` | `/processos/{numero_cnj}` | capa + movimentos + publicações |

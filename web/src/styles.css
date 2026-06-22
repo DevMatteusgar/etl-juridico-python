@@ -280,6 +280,31 @@ h1, h2, h3, h4 { font-family: var(--serif); font-weight: 600; margin: 0; letter-
 .back-link { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--accent-2); font-weight: 600; margin-bottom: 14px; }
 .back-link:hover { text-decoration: underline; }
 
+/* ---------- Painel (dashboard) da Início ---------- */
+.dash { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 16px; margin-bottom: 22px; align-items: stretch; }
+.stat-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); padding: 20px 22px; display: flex; flex-direction: column; justify-content: center; position: relative; overflow: hidden; }
+.stat-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--accent); }
+.stat-card.alt::before { background: var(--blue); }
+.stat-eyebrow { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); font-weight: 600; display: flex; align-items: center; gap: 7px; }
+.stat-num { font-family: var(--serif); font-size: 40px; font-weight: 700; line-height: 1.05; color: var(--ink); margin-top: 8px; }
+.stat-foot { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.stat-ico { width: 16px; height: 16px; color: var(--accent-2); }
+.stat-card.alt .stat-ico { color: var(--blue); }
+
+.recent-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); padding: 16px 20px; }
+.recent-head { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin-bottom: 10px; }
+.recent-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.recent-item:last-child { border-bottom: none; }
+.recent-item:hover .recent-num { color: var(--accent-2); }
+.recent-num { font-family: var(--mono); font-size: 13px; font-weight: 500; color: var(--ink); }
+.recent-meta { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+.recent-right { font-size: 11.5px; color: var(--ink-2); text-align: right; white-space: nowrap; }
+.recent-empty { font-size: 13px; color: var(--muted); padding: 8px 0; }
+
+@media (max-width: 840px) {
+  .dash { grid-template-columns: 1fr; }
+}
+
 .section-title { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-2); margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
 
 @media (prefers-reduced-motion: reduce) {
