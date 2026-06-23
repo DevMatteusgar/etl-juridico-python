@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fmtData } from "../lib/format.js";
+import { fmtData, mascararTextoPublicacao } from "../lib/format.js";
 import { Icon } from "./icons.jsx";
 
 // Monta a linha do tempo (assinatura visual): movimentos do Datajud em ordem
@@ -40,7 +40,10 @@ export default function Timeline({ movimentos = [], publicacoes = [] }) {
     return <div className="muted" style={{ fontSize: 13.5 }}>Nenhuma movimentação registrada ainda.</div>;
   }
 
-  const trecho = (teor) => (teor.length > 220 ? teor.slice(0, 220) + "…" : teor);
+  const trecho = (teor) => {
+    const t = mascararTextoPublicacao(teor);
+    return t.length > 220 ? t.slice(0, 220) + "…" : t;
+  };
 
   // Botão padrão para abrir a publicação completa.
   const botaoLer = (p) =>
@@ -103,7 +106,7 @@ export default function Timeline({ movimentos = [], publicacoes = [] }) {
               <span><strong>Disponibilização:</strong> {fmtData(aberta.data_disponibilizacao)}</span>
               {aberta.data_publicacao && <span><strong>Publicação:</strong> {fmtData(aberta.data_publicacao)}</span>}
             </div>
-            <div className="modal-body">{aberta.teor}</div>
+            <div className="modal-body">{mascararTextoPublicacao(aberta.teor)}</div>
             <div className="modal-foot">
               <button className="btn ghost" onClick={() => setAberta(null)}>Fechar</button>
             </div>
