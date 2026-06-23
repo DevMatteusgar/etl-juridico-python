@@ -3,15 +3,15 @@
 #
 # VM de desenvolvimento do Datajud ETL.
 # Provisiona Ubuntu 22.04 com Docker + Compose e sobe a stack completa
-# (PostgreSQL, Redis, migrations, API e worker) a partir do docker-compose.yml.
+# (PostgreSQL, Redis, migrations, API, worker e interface web).
 #
 # Uso:
 #   vagrant up           # cria a VM e sobe tudo
 #   vagrant ssh          # entra na VM
-#   vagrant reload       # reinicia
+#   vagrant reload       # reinicia (reaplica o encaminhamento de portas)
 #   vagrant destroy -f   # remove a VM
 #
-# Após o 'vagrant up', a API fica em http://localhost:8000/docs (porta encaminhada).
+# Após o 'vagrant up', a interface fica em http://localhost:3000 (porta encaminhada).
 
 Vagrant.configure("2") do |config|
   config.vm.box = "bento/ubuntu-22.04"
@@ -19,6 +19,7 @@ Vagrant.configure("2") do |config|
 
   # ---- Rede ----
   # Encaminha as portas dos serviços para o host (auto_correct evita conflito).
+  config.vm.network "forwarded_port", guest: 3000, host: 3000, auto_correct: true  # Interface web
   config.vm.network "forwarded_port", guest: 8000, host: 8000, auto_correct: true  # API
   config.vm.network "forwarded_port", guest: 5432, host: 5432, auto_correct: true  # PostgreSQL
   config.vm.network "forwarded_port", guest: 6379, host: 6379, auto_correct: true  # Redis
@@ -77,9 +78,10 @@ Vagrant.configure("2") do |config|
     echo ""
     echo "=================================================================="
     echo " Datajud ETL no ar."
-    echo "  API .......... http://localhost:8000/docs"
-    echo "  PostgreSQL ... localhost:5432  (datajud/datajud)"
-    echo "  Redis ........ localhost:6379"
+    echo "  Interface ... http://localhost:3000"
+    echo "  API ......... http://localhost:8000/docs"
+    echo "  PostgreSQL .. localhost:5432  (datajud/datajud)"
+    echo "  Redis ....... localhost:6379"
     echo ""
     echo "  Logs:   vagrant ssh -c 'cd /vagrant && docker compose logs -f'"
     echo "  Parar:  vagrant ssh -c 'cd /vagrant && docker compose down'"

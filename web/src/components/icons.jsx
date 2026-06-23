@@ -62,4 +62,9 @@ export const Icon = {
       <path d="M6 3h8l4 4v14H6Z" /><path d="M14 3v4h4" /><path d="M9 13h6M9 17h6" />
     </svg>
   ),
+  x: (p) => (
+    <svg viewBox="0 0 24 24" width="18" height="18" {...base} {...p}>
+      <path d="M6 6l12 12M18 6 6 18" />
+    </svg>
+  ),
 };

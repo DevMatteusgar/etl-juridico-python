@@ -213,6 +213,56 @@ h1, h2, h3, h4 { font-family: var(--serif); font-weight: 600; margin: 0; letter-
 }
 .tl-pub .lab { font-weight: 600; color: var(--blue); }
 
+/* Botão "Ler publicação completa" dentro de cada publicação */
+.pub-expand {
+  margin-top: 8px; display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 11px; font-size: 12px; font-weight: 600;
+  color: var(--blue); background: var(--surface); border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm); transition: background 0.14s, border 0.14s;
+}
+.pub-expand:hover { background: var(--blue-wash); border-color: var(--blue); }
+
+/* Modal sobreposto com a publicação completa */
+.modal-overlay {
+  position: fixed; inset: 0; z-index: 100;
+  background: rgba(22, 36, 61, 0.46); backdrop-filter: blur(2px);
+  display: flex; align-items: center; justify-content: center; padding: 24px;
+  animation: fadeIn 0.15s ease;
+}
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+.modal {
+  background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--shadow-pop);
+  width: 760px; max-width: 100%; max-height: 88vh; display: flex; flex-direction: column;
+  animation: modalIn 0.18s ease;
+}
+@keyframes modalIn { from { transform: translateY(12px) scale(0.99); opacity: 0; } to { transform: none; opacity: 1; } }
+.modal-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+  padding: 20px 24px 16px; border-bottom: 1px solid var(--line);
+}
+.modal-head h3 { font-size: 19px; margin-top: 2px; }
+.modal-eyebrow { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--blue); font-weight: 600; }
+.modal-close {
+  flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2); transition: background 0.14s;
+}
+.modal-close:hover { background: #eceef0; color: var(--ink); }
+.modal-meta {
+  display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 14px 24px;
+  font-size: 12.5px; color: var(--ink-2); border-bottom: 1px solid var(--line); background: var(--surface-2);
+}
+.modal-meta strong { color: var(--muted); font-weight: 600; }
+.modal-body {
+  padding: 22px 24px; overflow-y: auto; flex: 1;
+  font-size: 14px; line-height: 1.7; color: var(--ink); white-space: pre-wrap; word-break: break-word;
+}
+.modal-foot { padding: 14px 24px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; }
+
+@media (max-width: 840px) {
+  .modal { max-height: 92vh; }
+  .modal-overlay { padding: 12px; }
+}
+
 /* ---------- Key/value info ---------- */
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 9px 16px; align-items: baseline; }
 .kv dt { font-size: 12px; color: var(--muted); font-weight: 500; }
