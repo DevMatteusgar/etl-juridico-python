@@ -20,6 +20,7 @@ from app.schemas.api import (
     ProcessoMonitoradoOut,
     ProcessoOut,
     RegistrarProcessoIn,
+    ProcessoNovidadeOut,
     ResumoItemOut,
     ResumoOut,
     VerificacaoResultOut,
@@ -58,19 +59,51 @@ async def resumo(
     # "Novas movimentações" = só as detectadas APÓS o processo já estar na base
     # (eventos 'processo_persistido' do tipo 'atualizado'); a carga inicial de
     # cada processo é do tipo 'novo' e NÃO entra nessa conta.
+    ins = cast(AuditLog.detalhe["movimentos_inseridos"].astext, Integer)
     novas = (
         await session.execute(
-            select(
-                func.coalesce(
-                    func.sum(cast(AuditLog.detalhe["movimentos_inseridos"].astext, Integer)), 0
-                )
-            ).where(
+            select(func.coalesce(func.sum(ins), 0)).where(
                 AuditLog.acao == "processo_persistido",
                 AuditLog.ts >= desde,
                 AuditLog.detalhe["tipo"].astext == "atualizado",
             )
         )
     ).scalar_one()
+
+    # Quais processos sofreram movimentação nova (e quantas) na janela.
+    nov_subq = (
+        select(
+            AuditLog.entidade_id.label("numero_cnj"),
+            func.sum(ins).label("novas"),
+            func.max(AuditLog.ts).label("ultima"),
+        )
+        .where(
+            AuditLog.acao == "processo_persistido",
+            AuditLog.ts >= desde,
+            AuditLog.detalhe["tipo"].astext == "atualizado",
+            ins > 0,
+        )
+        .group_by(AuditLog.entidade_id)
+        .subquery()
+    )
+    stmt_nov = (
+        select(nov_subq.c.numero_cnj, nov_subq.c.novas, nov_subq.c.ultima, Processo)
+        .outerjoin(Processo, Processo.numero_cnj == nov_subq.c.numero_cnj)
+        .order_by(nov_subq.c.ultima.desc())
+    )
+    rows_nov = (await session.execute(stmt_nov)).all()
+    com_novidade = [
+        ProcessoNovidadeOut(
+            numero_cnj=numero,
+            tribunal_alias=proc.tribunal_alias if proc else "",
+            tribunal=proc.tribunal if proc else None,
+            classe_nome=proc.classe_nome if proc else None,
+            novas=int(novas or 0),
+            ultima=ultima,
+        )
+        for numero, novas, ultima, proc in rows_nov
+    ]
+    processos_com_novidade = len(com_novidade)
 
     mov_count = _contagem_movimentos_subquery()
     stmt = (
@@ -97,8 +130,10 @@ async def resumo(
         total_monitorados=total_monitorados,
         total_movimentos=total_movimentos,
         novas_movimentacoes=novas,
+        processos_com_novidade=processos_com_novidade,
         janela_dias=janela_dias,
         ultimos=ultimos,
+        com_novidade=com_novidade,
     )
 
 

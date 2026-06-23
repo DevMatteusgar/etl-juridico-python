@@ -118,8 +118,7 @@ export default function Home() {
           <div className="stat-eyebrow"><Icon.doc className="stat-ico" /> Novas movimentações</div>
           <div className="stat-num">{resumo ? resumo.novas_movimentacoes : "—"}</div>
           <div className="stat-foot">
-            {resumo ? `nos últimos ${resumo.janela_dias} dias` : "carregando…"}
-            {resumo ? ` · ${resumo.total_movimentos} no total` : ""}
+            {resumo ? `em ${resumo.processos_com_novidade} processo(s) · últimos ${resumo.janela_dias} dias` : "carregando…"}
           </div>
         </div>
         <div className="recent-card">
@@ -147,6 +146,39 @@ export default function Home() {
             ))
           )}
         </div>
+      </div>
+
+      {/* Processos que sofreram movimentação nova na janela */}
+      <div className="novid-card">
+        <div className="novid-head">
+          <Icon.doc width={17} height={17} style={{ color: "var(--accent-2)" }} />
+          <h2>Processos com movimentação nova</h2>
+          <span className="novid-count">{resumo ? resumo.processos_com_novidade : "—"}</span>
+          {resumo && <span className="hint">últimos {resumo.janela_dias} dias</span>}
+        </div>
+        {!resumo ? (
+          <div className="novid-empty">Carregando…</div>
+        ) : resumo.com_novidade.length === 0 ? (
+          <div className="novid-empty">Nenhum processo com movimentação nova na janela. Assim que o sistema detectar novidades, elas aparecem aqui.</div>
+        ) : (
+          <div className="novid-list">
+            {resumo.com_novidade.map((p) => (
+              <div key={p.numero_cnj} className="novid-item" onClick={() => navigate(`/processos/${p.numero_cnj}`)}>
+                <div style={{ minWidth: 0 }}>
+                  <div className="novid-num">{mascararNumero(p.numero_cnj)}</div>
+                  <div className="novid-meta">
+                    {tribunalNome(p.tribunal_alias)}
+                    {p.classe_nome ? ` · ${p.classe_nome}` : ""}
+                  </div>
+                </div>
+                <div className="novid-right">
+                  <span className="novid-badge"><Icon.doc width={12} height={12} /> {p.novas} nova(s)</span>
+                  <span className="novid-when">{p.ultima ? fmtRelativo(p.ultima) : ""}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="grid-2">

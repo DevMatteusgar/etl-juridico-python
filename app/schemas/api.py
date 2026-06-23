@@ -121,12 +121,25 @@ class ResumoItemOut(BaseModel):
     last_checked_at: datetime | None = None
 
 
+class ProcessoNovidadeOut(BaseModel):
+    """Processo que recebeu movimentação nova (após o cadastro) na janela."""
+
+    numero_cnj: str
+    tribunal_alias: str
+    tribunal: str | None = None
+    classe_nome: str | None = None
+    novas: int = 0
+    ultima: datetime | None = None
+
+
 class ResumoOut(BaseModel):
     total_monitorados: int
     total_movimentos: int
     novas_movimentacoes: int
+    processos_com_novidade: int = 0
     janela_dias: int = 7
     ultimos: list[ResumoItemOut] = []
+    com_novidade: list[ProcessoNovidadeOut] = []
 
 
 class AuditOut(BaseModel):
